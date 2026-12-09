@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Planejador de Rotas</title>
+<link rel="stylesheet" href="leaflet.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: #f2f4f7; color: #222; }
+  header { background: #1976D2; color: #fff; padding: 12px 16px; position: sticky; top: 0; z-index: 1000; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 2px 0 0; font-size: 13px; opacity: .9; }
+  main { padding: 12px; max-width: 720px; margin: 0 auto 40px; }
+  .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .card h2 { margin: 0 0 10px; font-size: 16px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 8px 0 4px; color: #444; }
+  input, select { width: 100%; padding: 11px 12px; font-size: 16px; border: 1px solid #c8ccd2; border-radius: 8px; background: #fff; }
+  input:focus, select:focus { outline: 2px solid #1976D2; border-color: #1976D2; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  .row button { flex: 1; }
+  button { padding: 12px 10px; font-size: 15px; font-weight: 600; border: none; border-radius: 8px; cursor: pointer; background: #e3e8ee; color: #222; }
+  button:active { opacity: .75; }
+  button.primary { background: #1976D2; color: #fff; }
+  button.big { font-size: 17px; padding: 14px 10px; }
+  button.danger { background: #fdecea; color: #b3261e; }
+  button.nav { background: #2E7D32; color: #fff; }
+  button:disabled { opacity: .45; }
+  .autocomplete { position: relative; }
+  .suggest { position: absolute; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid #c8ccd2; border-top: none; border-radius: 0 0 8px 8px; z-index: 900; display: none; max-height: 220px; overflow-y: auto; box-shadow: 0 4px 10px rgba(0,0,0,.15); }
+  .suggest div { padding: 11px 12px; font-size: 14px; border-bottom: 1px solid #eee; cursor: pointer; }
+  .suggest div:last-child { border-bottom: none; }
+  .suggest div:active { background: #e3f2fd; }
+  .chosen { margin-top: 10px; font-size: 14px; background: #e8f5e9; border-radius: 8px; padding: 10px 12px; }
+  .chosen.empty { background: #f5f5f5; color: #666; }
+  #map { height: 340px; border-radius: 12px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); z-index: 1; }
+  .summary { margin-top: 12px; font-size: 15px; line-height: 1.5; background: #e3f2fd; border-radius: 8px; padding: 10px 12px; }
+  .summary b { color: #1565C0; }
+  .pin-num { background: #1976D2; color: #fff; border-radius: 50%; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+  .pin-start { background: #2E7D32; font-size: 11px; }
+  .pin-done { background: #9E9E9E; }
+  ol#stopList { list-style: none; margin: 0; padding: 0; }
+  ol#stopList li { display: flex; align-items: center; gap: 8px; padding: 10px 4px; border-bottom: 1px solid #eee; }
+  ol#stopList li:last-child { border-bottom: none; }
+  ol#stopList li.done .stop-label { text-decoration: line-through; color: #888; }
+  .stop-num { flex: 0 0 26px; height: 26px; border-radius: 50%; background: #1976D2; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+  li.done .stop-num { background: #9E9E9E; }
+  .stop-label { flex: 1; font-size: 14px; line-height: 1.35; word-break: break-word; }
+  .mini { flex: 0 0 auto; padding: 7px 8px; font-size: 14px; border-radius: 7px; min-width: 36px; }
+  .mini.done-btn { background: #e8f5e9; }
+  .mini.del { background: #fdecea; color: #b3261e; }
+  .empty-list { color: #666; font-size: 14px; padding: 6px 0; }
+  .hint { font-size: 13px; color: #666; line-height: 1.5; padding: 0 4px; }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #333; color: #fff; padding: 11px 18px; border-radius: 24px; font-size: 14px; display: none; z-index: 2000; max-width: 90%; text-align: center; box-shadow: 0 2px 10px rgba(0,0,0,.3); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🚗 Planejador de Rotas</h1>
+  <p>Adicione as paradas e otimize o caminho</p>
+</header>
+<main>
+
+  <section class="card">
+    <label for="routeName">Nome da rota</label>
+    <input id="routeName" placeholder="Ex.: Entregas de hoje" autocomplete="off">
+    <div class="row">
+      <button id="btnSaveRoute">💾 Salvar rota</button>
+      <button id="btnNewRoute" class="secondary">🆕 Nova rota</button>
+    </div>
+    <label for="savedRoutes">Rotas salvas</label>
+    <select id="savedRoutes"></select>
+    <div class="row">
+      <button id="btnLoadRoute">📂 Carregar</button>
+      <button id="btnDeleteRoute" class="danger">🗑️ Excluir</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>📍 Ponto de partida</h2>
+    <div class="autocomplete">
+      <input id="startInput" placeholder="Digite o endereço de partida" autocomplete="off">
+      <div id="startSuggest" class="suggest"></div>
+    </div>
+    <div class="row">
+      <button id="btnMyLocation">📌 Usar minha localização</button>
+    </div>
+    <div id="startLabel" class="chosen empty">Nenhum ponto de partida definido.</div>
+  </section>
+
+  <section class="card">
+    <h2>➕ Adicionar parada</h2>
+    <div class="autocomplete">
+      <input id="stopInput" placeholder="Digite o endereço da parada" autocomplete="off">
+      <div id="stopSuggest" class="suggest"></div>
+    </div>
+    <div class="row">
+      <button id="btnAddStop" class="primary">Adicionar parada</button>
+    </div>
+  </section>
+
+  <div id="map"></div>
+
+  <section class="card">
+    <div class="row" style="margin-top:0">
+      <button id="btnOptimize" class="primary big">⚡ Otimizar rota</button>
+      <button id="btnClear">Limpar</button>
+    </div>
+    <div id="summary" class="summary">Defina o ponto de partida e adicione as paradas para otimizar a rota.</div>
+    <div class="row">
+      <button id="btnNavMaps" class="nav">🗺️ Google Maps</button>
+      <button id="btnNavWaze" class="nav">🚗 Waze</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>🧾 Paradas <span id="stopCount"></span></h2>
+    <ol id="stopList"></ol>
+  </section>
+
+  <p class="hint">Os endereços são buscados no OpenStreetMap e a rota é calculada pelo OSRM.
+  É preciso estar com a internet ligada. As rotas ficam salvas só no seu celular,
+  nada é enviado para nenhum servidor nosso.</p>
+
+</main>
+<div id="toast"></div>
+
+<script src="leaflet.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  // ---------- Estado ----------
+  var LS_SAVED = "planejador_rotas_v1";
+  var LS_CURRENT = "planejador_rota_atual_v1";
+  var state = { name: "", start: null, stops: [], optimized: false, routeGeo: null, afterKm: null, beforeKm: null, durationMin: null };
+
+  function $(id) { return document.getElementById(id); }
+  function toast(msg) {
+    var t = $("toast");
+    t.textContent = msg;
+    t.style.display = "block";
+    setTimeout(function () { t.style.display = "none"; }, 3200);
+  }
+  function fmtKm(km) { return (Math.round(km * 10) / 10).toString().replace(".", ",") + " km"; }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+  // ---------- Mapa ----------
+  var map = L.map("map").setView([-23.4545, -46.5333], 12); // Guarulhos
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "© OpenStreetMap"
+  }).addTo(map);
+  var markersLayer = L.layerGroup().addTo(map);
+  var routeLine = null;
+
+  function numIcon(n, cls) {
+    return L.divIcon({ className: "", html: '<div class="pin-num ' + (cls || "") + '">' + n + "</div>", iconSize: [28, 28], iconAnchor: [14, 14] });
+  }
+
+  function renderMap() {
+    markersLayer.clearLayers();
+    if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+    var bounds = [];
+    if (state.start) {
+      L.marker([state.start.lat, state.start.lon], { icon: numIcon("★", "pin-start") })
+        .bindPopup("<b>Partida</b><br>" + esc(state.start.label)).addTo(markersLayer);
+      bounds.push([state.start.lat, state.start.lon]);
+    }
+    state.stops.forEach(function (s, i) {
+      L.marker([s.lat, s.lon], { icon: numIcon(i + 1, s.done ? "pin-done" : "") })
+        .bindPopup("<b>Parada " + (i + 1) + "</b><br>" + esc(s.label)).addTo(markersLayer);
+      bounds.push([s.lat, s.lon]);
+    });
+    if (state.routeGeo) {
+      var latlngs = state.routeGeo.coordinates.map(function (c) { return [c[1], c[0]]; });
+      routeLine = L.polyline(latlngs, { color: "#1976D2", weight: 5, opacity: 0.85 }).addTo(map);
+    }
+    if (bounds.length > 1) {
+      map.fitBounds(bounds, { padding: [30, 30] });
+    } else if (bounds.length === 1) {
+      map.setView(bounds[0], 14);
+    }
+  }
+
+  // ---------- Lista de paradas ----------
+  function renderStops() {
+    var list = $("stopList");
+    $("stopCount").textContent = state.stops.length ? "(" + state.stops.length + ")" : "";
+    if (!state.stops.length) {
+      list.innerHTML = '<li class="empty-list">Nenhuma parada ainda. Digite um endereço acima e toque em "Adicionar parada".</li>';
+      return;
+    }
+    list.innerHTML = "";
+    state.stops.forEach(function (s, i) {
+      var li = document.createElement("li");
+      if (s.done) li.className = "done";
+      var html = '<span class="stop-num">' + (i + 1) + '</span>' +
+        '<span class="stop-label">' + esc(s.label) + "</span>";
+      li.innerHTML = html;
+
+      function mkBtn(txt, cls, title, fn) {
+        var b = document.createElement("button");
+        b.className = "mini " + cls;
+        b.textContent = txt;
+        b.title = title;
+        b.addEventListener("click", fn);
+        return b;
+      }
+      li.appendChild(mkBtn("↑", "", "Mover para cima", function () { moveStop(i, -1); }));
+      li.appendChild(mkBtn("↓", "", "Mover para baixo", function () { moveStop(i, 1); }));
+      li.appendChild(mkBtn(s.done ? "↩" : "✓", "done-btn", s.done ? "Desmarcar como feita" : "Marcar como feita", function () {
+        state.stops[i].done = !state.stops[i].done;
+        afterChange();
+      }));
+      li.appendChild(mkBtn("🗺️", "", "Navegar até aqui (Google Maps)", function () {
+        goToMaps("https://www.google.com/maps/dir/?api=1&destination=" + s.lat + "," + s.lon + "&travelmode=driving");
+      }));
+      li.appendChild(mkBtn("🚗", "", "Navegar até aqui (Waze)", function () {
+        goToMaps("https://waze.com/ul?ll=" + s.lat + "," + s.lon + "&navigate=yes");
+      }));
+      li.appendChild(mkBtn("✕", "del", "Remover parada", function () {
+        state.stops.splice(i, 1);
+        afterChange();
+      }));
+      list.appendChild(li);
+    });
+  }
+
+  function moveStop(i, dir) {
+    var j = i + dir;
+    if (j < 0 || j >= state.stops.length) return;
+    var tmp = state.stops[i];
+    state.stops[i] = state.stops[j];
+    state.stops[j] = tmp;
+    afterChange();
+  }
+
+  function updateStartLabel() {
+    var el = $("startLabel");
+    if (state.start) {
+      el.className = "chosen";
+      el.textContent = "Partida: " + state.start.label;
+    } else {
+      el.className = "chosen empty";
+      el.textContent = "Nenhum ponto de partida definido.";
+    }
+  }
+
+  function updateSummary() {
+    var el = $("summary");
+    if (state.optimized && state.afterKm != null) {
+      var txt = "Distância da rota otimizada: <b>" + fmtKm(state.afterKm) + "</b>";
+      if (state.durationMin != null) txt += " • Tempo estimado: <b>" + state.durationMin + " min</b>";
+      if (state.beforeKm != null && state.beforeKm - state.afterKm > 0.1) {
+        txt += "<br>Você economizou <b>" + fmtKm(state.beforeKm - state.afterKm) + "</b> em relação à ordem digitada. 🎉";
+      }
+      el.innerHTML = txt;
+    } else if (state.stops.length) {
+      el.textContent = "Toque em “Otimizar rota” para reordenar as paradas pelo menor caminho.";
+    } else {
+      el.textContent = "Defina o ponto de partida e adicione as paradas para otimizar a rota.";
+    }
+  }
+
+  function afterChange() {
+    state.optimized = false;
+    state.routeGeo = null;
+    state.afterKm = null;
+    state.beforeKm = null;
+    state.durationMin = null;
+    renderStops();
+    renderMap();
+    updateSummary();
+    saveCurrent();
+  }
+
+  function saveCurrent() {
+    try {
+      localStorage.setItem(LS_CURRENT, JSON.stringify({ name: state.name, start: state.start, stops: state.stops }));
+    } catch (e) { /* armazenamento indisponível */ }
+  }
+
+  // ---------- Busca de endereços (Nominatim, com Photon de reserva) ----------
+  function geocode(q) {
+    var url = "https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=5&countrycodes=br&q=" + encodeURIComponent(q);
+    return fetch(url, { headers: { "Accept": "application/json" } })
+      .then(function (r) { if (!r.ok) throw new Error("nominatim " + r.status); return r.json(); })
+      .then(function (arr) {
+        return arr.map(function (p) {
+          return { label: p.display_name, lat: parseFloat(p.lat), lon: parseFloat(p.lon) };
+        });
+      })
+      .catch(function () {
+        // Reserva: Photon (não exige cabeçalho especial)
+        var url2 = "https://photon.komoot.io/api/?q=" + encodeURIComponent(q) + "&limit=5&lang=pt";
+        return fetch(url2)
+          .then(function (r) { if (!r.ok) throw new Error("photon " + r.status); return r.json(); })
+          .then(function (data) {
+            return (data.features || []).map(function (f) {
+              var p = f.properties || {};
+              var parts = [p.name, p.street, p.housenumber, p.district, p.city, p.state].filter(Boolean);
+              return { label: parts.join(", ") || p.name || q, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
+            });
+          });
+      });
+  }
+
+  function reverseGeocode(lat, lon) {
+    var url = "https://nominatim.openstreetmap.org/reverse?format=json&lat=" + lat + "&lon=" + lon + "&zoom=18&addressdetails=1";
+    return fetch(url)
+      .then(function (r) { if (!r.ok) throw new Error("reverse " + r.status); return r.json(); })
+      .then(function (p) { return p.display_name; })
+      .catch(function () { return "Minha localização (" + lat.toFixed(5) + ", " + lon.toFixed(5) + ")"; });
+  }
+
+  function debounce(fn, ms) {
+    var t;
+    return function () {
+      var args = arguments, ctx = this;
+      clearTimeout(t);
+      t = setTimeout(function () { fn.apply(ctx, args); }, ms);
+    };
+  }
+
+  function wireAutocomplete(inputEl, suggestEl, onPick) {
+    var run = debounce(function () {
+      var q = inputEl.value.trim();
+      if (q.length < 3) { suggestEl.style.display = "none"; return; }
+      geocode(q).then(function (results) {
+        suggestEl.innerHTML = "";
+        if (!results.length) { suggestEl.style.display = "none"; return; }
+        results.forEach(function (r) {
+          var d = document.createElement("div");
+          d.textContent = r.label;
+          d.addEventListener("click", function () {
+            suggestEl.style.display = "none";
+            inputEl.value = r.label;
+            onPick(r);
+          });
+          suggestEl.appendChild(d);
+        });
+        suggestEl.style.display = "block";
+      }).catch(function () {
+        suggestEl.style.display = "none";
+        toast("Não consegui buscar o endereço. Verifique a internet.");
+      });
+    }, 450);
+    inputEl.addEventListener("input", run);
+    inputEl.addEventListener("focus", function () { if (suggestEl.children.length) suggestEl.style.display = "block"; });
+    document.addEventListener("click", function (e) {
+      if (e.target !== inputEl && !suggestEl.contains(e.target)) suggestEl.style.display = "none";
+    });
+  }
+
+  var pendingStop = null;
+
+  wireAutocomplete($("startInput"), $("startSuggest"), function (r) {
+    state.start = { lat: r.lat, lon: r.lon, label: r.label };
+    updateStartLabel();
+    renderMap();
+    saveCurrent();
+    toast("Ponto de partida definido.");
+  });
+
+  wireAutocomplete($("stopInput"), $("stopSuggest"), function (r) {
+    pendingStop = { lat: r.lat, lon: r.lon, label: r.label, done: false };
+  });
+
+  $("btnAddStop").addEventListener("click", function () {
+    var q = $("stopInput").value.trim();
+    if (pendingStop && pendingStop.label === q) {
+      state.stops.push(pendingStop);
+      pendingStop = null;
+      $("stopInput").value = "";
+      afterChange();
+      toast("Parada adicionada.");
+    } else if (q.length >= 3) {
+      // Sem escolher sugestão: busca o primeiro resultado e adiciona.
+      toast("Buscando endereço…");
+      geocode(q).then(function (results) {
+        if (!results.length) { toast("Endereço não encontrado."); return; }
+        state.stops.push({ lat: results[0].lat, lon: results[0].lon, label: results[0].label, done: false });
+        pendingStop = null;
+        $("stopInput").value = "";
+        afterChange();
+        toast("Parada adicionada.");
+      }).catch(function () { toast("Não consegui buscar o endereço. Verifique a internet."); });
+    } else {
+      toast("Digite o endereço da parada.");
+    }
+  });
+
+  // ---------- Minha localização ----------
+  $("btnMyLocation").addEventListener("click", function () {
+    if (!navigator.geolocation) { toast("Este aparelho não suporta localização."); return; }
+    toast("Buscando sua localização…");
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      var lat = pos.coords.latitude, lon = pos.coords.longitude;
+      reverseGeocode(lat, lon).then(function (label) {
+        state.start = { lat: lat, lon: lon, label: label };
+        $("startInput").value = label;
+        updateStartLabel();
+        renderMap();
+        saveCurrent();
+        toast("Ponto de partida: sua localização atual.");
+      });
+    }, function () {
+      toast("Não consegui sua localização. Verifique se o GPS e a permissão estão ativos.");
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+  });
+
+  // ---------- Otimizar rota (OSRM) ----------
+  function coordsParam(points) {
+    return points.map(function (p) { return p.lon + "," + p.lat; }).join(";");
+  }
+
+  $("btnOptimize").addEventListener("click", function () {
+    if (!state.start) { toast("Defina o ponto de partida primeiro."); return; }
+    if (!state.stops.length) { toast("Adicione pelo menos uma parada."); return; }
+    toast("Otimizando rota…");
+    var allPoints = [state.start].concat(state.stops);
+    var routeUrl = "https://router.project-osrm.org/route/v1/driving/" + coordsParam(allPoints) + "?overview=false";
+    var tripUrl = "https://router.project-osrm.org/trip/v1/driving/" + coordsParam(allPoints) +
+      "?source=first&roundtrip=false&overview=full&geometries=geojson&steps=false";
+
+    var beforeKm = null;
+    fetch(routeUrl)
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data.routes && data.routes.length) beforeKm = data.routes[0].distance / 1000;
+      })
+      .catch(function () { beforeKm = null; })
+      .then(function () { return fetch(tripUrl); })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.trips || !data.trips.length) throw new Error("sem rota");
+        var trip = data.trips[0];
+        // waypoints[i] corresponde ao ponto de entrada i; waypoint_index = posição na rota otimizada.
+        var order = data.waypoints
+          .map(function (w, idx) { return { input: idx, pos: w.waypoint_index }; })
+          .filter(function (o) { return o.input > 0; }) // 0 = partida, fica fixa
+          .sort(function (a, b) { return a.pos - b.pos; })
+          .map(function (o) { return state.stops[o.input - 1]; });
+        state.stops = order;
+        state.routeGeo = trip.geometry;
+        state.afterKm = trip.distance / 1000;
+        state.durationMin = Math.round(trip.duration / 60);
+        state.beforeKm = beforeKm;
+        state.optimized = true;
+        renderStops();
+        renderMap();
+        updateSummary();
+        saveCurrent();
+        toast("Rota otimizada! ✅");
+      })
+      .catch(function () {
+        toast("Não consegui otimizar. Verifique a internet e tente de novo.");
+      });
+  });
+
+  $("btnClear").addEventListener("click", function () {
+    state.stops = [];
+    state.routeGeo = null;
+    state.optimized = false;
+    state.afterKm = null;
+    state.beforeKm = null;
+    state.durationMin = null;
+    afterChange();
+    toast("Paradas removidas.");
+  });
+
+  // ---------- Navegação externa (Google Maps / Waze) ----------
+  // window.location.href dispara o WebViewClient do app, que abre o Maps/Waze
+  // no aplicativo externo em vez de dentro da página.
+  function goToMaps(url) { window.location.href = url; }
+
+  function orderedPoints() { return [state.start].concat(state.stops); }
+
+  $("btnNavMaps").addEventListener("click", function () {
+    if (!state.start || !state.stops.length) { toast("Defina a partida e adicione paradas."); return; }
+    var pts = orderedPoints();
+    var origin = pts[0].lat + "," + pts[0].lon;
+    var dest = pts[pts.length - 1].lat + "," + pts[pts.length - 1].lon;
+    var wps = pts.slice(1, -1).map(function (p) { return p.lat + "," + p.lon; }).join("|");
+    var url = "https://www.google.com/maps/dir/?api=1&origin=" + origin +
+      "&destination=" + dest + "&travelmode=driving";
+    if (wps) url += "&waypoints=" + encodeURIComponent(wps);
+    goToMaps(url);
+  });
+
+  $("btnNavWaze").addEventListener("click", function () {
+    if (!state.stops.length) { toast("Adicione paradas primeiro."); return; }
+    var last = state.stops[state.stops.length - 1];
+    goToMaps("https://waze.com/ul?ll=" + last.lat + "," + last.lon + "&navigate=yes");
+  });
+
+  // ---------- Rotas salvas (localStorage) ----------
+  function loadSavedList() {
+    try { return JSON.parse(localStorage.getItem(LS_SAVED) || "[]"); } catch (e) { return []; }
+  }
+  function storeSavedList(list) {
+    try { localStorage.setItem(LS_SAVED, JSON.stringify(list)); } catch (e) { /* sem espaço */ }
+  }
+  function refreshSavedSelect() {
+    var sel = $("savedRoutes");
+    var list = loadSavedList();
+    sel.innerHTML = "";
+    var opt0 = document.createElement("option");
+    opt0.value = "";
+    opt0.textContent = list.length ? "— escolher rota salva —" : "— nenhuma rota salva —";
+    sel.appendChild(opt0);
+    list.forEach(function (r, i) {
+      var o = document.createElement("option");
+      o.value = String(i);
+      o.textContent = r.name + " (" + r.stops.length + " paradas)";
+      sel.appendChild(o);
+    });
+  }
+
+  $("btnSaveRoute").addEventListener("click", function () {
+    if (!state.start && !state.stops.length) { toast("Nada para salvar ainda."); return; }
+    var name = $("routeName").value.trim();
+    if (!name) {
+      var d = new Date();
+      name = "Rota " + d.toLocaleDateString("pt-BR") + " " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      $("routeName").value = name;
+    }
+    var list = loadSavedList();
+    var idx = -1;
+    list.forEach(function (r, i) { if (r.name === name) idx = i; });
+    var rec = { name: name, start: state.start, stops: state.stops };
+    if (idx >= 0) list[idx] = rec; else list.push(rec);
+    storeSavedList(list);
+    refreshSavedSelect();
+    toast("Rota salva. ✅");
+  });
+
+  $("btnNewRoute").addEventListener("click", function () {
+    state = { name: "", start: null, stops: [], optimized: false, routeGeo: null, afterKm: null, beforeKm: null, durationMin: null };
+    $("routeName").value = "";
+    $("startInput").value = "";
+    $("stopInput").value = "";
+    pendingStop = null;
+    updateStartLabel();
+    afterChange();
+    toast("Nova rota em branco.");
+  });
+
+  $("btnLoadRoute").addEventListener("click", function () {
+    var sel = $("savedRoutes");
+    if (sel.value === "") { toast("Escolha uma rota salva."); return; }
+    var rec = loadSavedList()[parseInt(sel.value, 10)];
+    if (!rec) return;
+    state = { name: rec.name, start: rec.start, stops: rec.stops || [], optimized: false, routeGeo: null, afterKm: null, beforeKm: null, durationMin: null };
+    $("routeName").value = rec.name || "";
+    $("startInput").value = rec.start ? rec.start.label : "";
+    updateStartLabel();
+    afterChange();
+    toast("Rota carregada.");
+  });
+
+  $("btnDeleteRoute").addEventListener("click", function () {
+    var sel = $("savedRoutes");
+    if (sel.value === "") { toast("Escolha uma rota salva para excluir."); return; }
+    var list = loadSavedList();
+    var rec = list[parseInt(sel.value, 10)];
+    list.splice(parseInt(sel.value, 10), 1);
+    storeSavedList(list);
+    refreshSavedSelect();
+    toast("Rota “" + (rec ? rec.name : "") + "” excluída.");
+  });
+
+  $("routeName").addEventListener("input", function () {
+    state.name = $("routeName").value;
+    saveCurrent();
+  });
+
+  // ---------- Restaurar trabalho atual ----------
+  try {
+    var cur = JSON.parse(localStorage.getItem(LS_CURRENT) || "null");
+    if (cur) {
+      state.name = cur.name || "";
+      state.start = cur.start || null;
+      state.stops = cur.stops || [];
+      $("routeName").value = state.name;
+      $("startInput").value = state.start ? state.start.label : "";
+    }
+  } catch (e) { /* ignora */ }
+
+  refreshSavedSelect();
+  updateStartLabel();
+  renderStops();
+  renderMap();
+  updateSummary();
+  setTimeout(function () { map.invalidateSize(); }, 300);
+})();
+</script>
+</body>
+</html>
